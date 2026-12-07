@@ -47,11 +47,13 @@ async function tuneAndMeasure(vdo, sendVideo) {
             const p = s.getParameters();
             if (!p.encodings || !p.encodings.length) continue;
             const e = p.encodings[0];
+            const dp = sendVideo.degradation || "maintain-resolution";
             if (e.maxBitrate !== sendVideo.maxBitrate || e.maxFramerate !== sendVideo.maxFramerate ||
-                e.scaleResolutionDownBy !== sendVideo.scale) {
+                e.scaleResolutionDownBy !== sendVideo.scale || p.degradationPreference !== dp) {
               e.maxBitrate = sendVideo.maxBitrate;
               e.maxFramerate = sendVideo.maxFramerate;
               e.scaleResolutionDownBy = sendVideo.scale;
+              p.degradationPreference = dp;   // cartoon: keep the picture size, drop frames if squeezed
               await s.setParameters(p);
             }
           } catch { /* not negotiated yet; try next round */ }
@@ -70,14 +72,21 @@ async function tuneAndMeasure(vdo, sendVideo) {
       const rem = pair && byId.get(pair.remoteCandidateId);
       let path = "connecting";
       if (loc && rem) {
-        if (loc.candidateType === "relay") path = relayName(loc.url);
+        if (loc.candidateType === "relay") path = relayName(loc.url) + (loc.relayProtocol ? ` (${loc.relayProtocol})` : "");
         else if (rem.candidateType === "relay") path = "far end relayed";
         else path = "direct";
       }
       const item = { type, streamID: c.streamID || "", path, rtt: pair && pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null };
       st.forEach((r) => {
         if (r.type !== "inbound-rtp") return;
-        if (r.kind === "audio") item.audioBuf = bufMs(r);
+        if (r.kind === "audio") {
+          item.audioBuf = bufMs(r);
+          if (r.jitterBufferTargetDelay != null && r.jitterBufferEmittedCount) {
+            item.audioTarget = Math.round((r.jitterBufferTargetDelay / r.jitterBufferEmittedCount) * 1000);
+          }
+          const got = r.packetsReceived || 0, lost = r.packetsLost || 0;
+          item.audioLoss = got + lost ? Math.round((lost / (got + lost)) * 1000) / 10 : 0;
+        }
         if (r.kind === "video") {
           item.videoBuf = bufMs(r);
           item.size = r.frameWidth ? `${r.frameWidth}x${r.frameHeight}` : null;
