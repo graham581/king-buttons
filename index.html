@@ -50,6 +50,9 @@
   .face[data-face="normal"] { grid-column: 1 / -1; flex-direction: row; gap: 14px; }
   .face[data-face="normal"] .e { font-size: clamp(32px, 7vh, 56px); }
 
+  #update { position: fixed; left: 12px; right: 12px; top: 12px; z-index: 10; padding: 18px; border-radius: 20px;
+    background: var(--warn); color: #2a1a00; font-size: 20px; text-align: center; box-shadow: 0 8px 0 #a5621c; }
+  #update[hidden] { display: none; }
   @media (orientation: landscape) {
     #show.on { grid-template-columns: 1fr minmax(260px, 38vw); grid-template-rows: 1fr auto; }
     #screenWrap { grid-row: 1; grid-column: 1; aspect-ratio: auto; height: 100%; }
@@ -81,10 +84,14 @@
   </div>
 </section>
 
+<div id="update" hidden>🔄 Dad's show was updated.<br><b>Tap here to update</b></div>
+
 <script src="vdoninja-sdk.min.js"></script>
-<script src="netstats.js"></script>
+<script src="netstats.js?v=1"></script>
 <script>
 "use strict";
+// Message protocol version — must match PROTOCOL in Dad's stage (live\stage\stage.js).
+const PROTOCOL = 1;
 // Link format: .../#r=<room>&p=<password>   (hash never reaches the web server)
 const params = new URLSearchParams(location.hash.slice(1));
 const ROOM = (params.get("r") || "").trim();
@@ -135,7 +142,7 @@ function sendFace(face) {
   document.querySelectorAll(".face").forEach(b => b.classList.toggle("sent", b.dataset.face === face));
   if (navigator.vibrate) navigator.vibrate(30);
   if (!vdo) return;
-  const ok = vdo.sendData({ t: "face", who: "king", face, at: Date.now() });
+  const ok = vdo.sendData({ t: "face", v: PROTOCOL, who: "king", face, at: Date.now() });
   if (!ok) setStatus("Button didn't send — still connecting", "bad");
 }
 
@@ -148,6 +155,14 @@ function showFace(face) {
 
 document.querySelectorAll(".face").forEach(b =>
   b.addEventListener("pointerdown", (e) => { e.preventDefault(); sendFace(b.dataset.face); }));
+
+// Dad's stage runs a different version of the messages: offer a one-tap update.
+// The ?u= query makes the phone fetch a fresh copy of the page instead of a cached one; the #hash
+// (room, password, relay) stays on the phone as before.
+function showUpdate() { $("update").hidden = false; }
+$("update").addEventListener("click", () => {
+  location.replace(location.pathname + "?u=" + Date.now() + location.hash);
+});
 
 $("joinBtn").addEventListener("click", async () => {
   $("joinBtn").disabled = true;
@@ -178,11 +193,16 @@ $("joinBtn").addEventListener("click", async () => {
   });
   $("waiting").addEventListener("click", () => { $("screen").play(); $("waiting").style.display = "none"; });
 
-  vdo.addEventListener("dataChannelOpen", () => setStatus("Connected to Dad 🎉", "ok"));
+  vdo.addEventListener("dataChannelOpen", ({ detail }) => {
+    setStatus("Connected to Dad 🎉", "ok");
+    vdo.sendData({ t: "hello", v: PROTOCOL, app: "phone" }, detail.uuid);   // lets the stage check versions
+  });
   vdo.addEventListener("dataReceived", ({ detail }) => {
     const d = detail.data;
-    if (d && d.t === "faceNow" && d.who === "king") showFace(d.face);
-    if (d && d.t === "ping") vdo.sendData({ t: "pong", at: d.at }, detail.uuid);
+    if (!d || typeof d !== "object") return;
+    if (d.t === "reload" || (d.v && d.v !== PROTOCOL)) { showUpdate(); return; }
+    if (d.t === "faceNow" && d.who === "king") showFace(d.face);
+    if (d.t === "ping") vdo.sendData({ t: "pong", v: PROTOCOL, at: d.at }, detail.uuid);
   });
   vdo.addEventListener("viewingStopped", () => {
     $("waiting").textContent = "Lost Dad's show — reconnecting…"; $("waiting").style.display = "flex";
@@ -205,7 +225,7 @@ $("joinBtn").addEventListener("click", async () => {
   // Keep buffers small and report this end's numbers to Dad's stage.
   setInterval(async () => {
     const items = await tuneAndMeasure(vdo, null);
-    if (items.length) vdo.sendData({ t: "stats", items });
+    if (items.length) vdo.sendData({ t: "stats", v: PROTOCOL, items });
   }, 2000);
 });
 </script>
