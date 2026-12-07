@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b1430">
+<title>King's Buttons</title>
+<style>
+  :root {
+    --bg: #1b1430; --panel: #2a2047; --ink: #fff8e6; --muted: #b9add6;
+    --king: #ffd23f; --ok: #5be37d; --warn: #ff9f43; --bad: #ff5d73;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden;
+    user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+
+  /* ---------- join screen ---------- */
+  #join { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 24px; padding: 24px; text-align: center; }
+  #join h1 { margin: 0; font-size: 34px; color: var(--king); }
+  #join p { margin: 0; color: var(--muted); font-size: 18px; max-width: 22em; }
+  #joinBtn { font-size: 30px; font-weight: 800; padding: 26px 40px; border-radius: 28px; border: 0;
+    background: var(--king); color: #2a1a00; box-shadow: 0 8px 0 #b8901a; }
+  #joinBtn:active { transform: translateY(6px); box-shadow: 0 2px 0 #b8901a; }
+  #joinBtn:disabled { opacity: .5; }
+
+  /* ---------- show screen ---------- */
+  #show { position: fixed; inset: 0; display: none; padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #show.on { display: grid; grid-template-rows: auto auto 1fr; }
+  #screenWrap { position: relative; background: #000; aspect-ratio: 16 / 9; width: 100%; }
+  #screen { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+  #waiting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 18px; text-align: center; padding: 12px; }
+  #status { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 15px; color: var(--muted); }
+  #dot { width: 12px; height: 12px; border-radius: 50%; background: var(--warn); flex: none; }
+  #dot.ok { background: var(--ok); } #dot.bad { background: var(--bad); }
+  #mic { margin-left: auto; width: 70px; height: 10px; background: #0006; border-radius: 6px; overflow: hidden; }
+  #micBar { height: 100%; width: 0; background: var(--ok); }
+
+  #faces { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 4px 14px 14px; min-height: 0; }
+  .face { border: 0; border-radius: 22px; background: var(--panel); color: var(--ink); display: flex;
+    flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 0;
+    font-size: 18px; font-weight: 700; box-shadow: 0 6px 0 #140e26; transition: background .12s; }
+  .face .e { font-size: clamp(40px, 11vh, 84px); line-height: 1; }
+  .face:active { transform: translateY(4px); box-shadow: 0 2px 0 #140e26; }
+  .face.sent { background: #4a3a7a; }
+  .face.on { background: var(--king); color: #2a1a00; box-shadow: 0 6px 0 #b8901a; }
+  .face[data-face="normal"] { grid-column: 1 / -1; flex-direction: row; gap: 14px; }
+  .face[data-face="normal"] .e { font-size: clamp(32px, 7vh, 56px); }
+
+  @media (orientation: landscape) {
+    #show.on { grid-template-columns: 1fr minmax(260px, 38vw); grid-template-rows: 1fr auto; }
+    #screenWrap { grid-row: 1; grid-column: 1; aspect-ratio: auto; height: 100%; }
+    #status { grid-row: 2; grid-column: 1; }
+    #faces { grid-row: 1 / span 2; grid-column: 2; padding: 10px; }
+  }
+</style>
+</head>
+<body>
+
+<section id="join">
+  <h1>🦎 King's Buttons</h1>
+  <p id="joinMsg">Put your earphones in, then tap the big button.</p>
+  <button id="joinBtn">Let's go!</button>
+</section>
+
+<section id="show">
+  <div id="screenWrap">
+    <video id="screen" playsinline autoplay></video>
+    <div id="waiting">Waiting for Dad's show…</div>
+  </div>
+  <div id="status"><span id="dot"></span><span id="statusText">Connecting…</span><div id="mic"><div id="micBar"></div></div></div>
+  <div id="faces">
+    <button class="face" data-face="laugh"><span class="e">😂</span>Laugh</button>
+    <button class="face" data-face="shocked"><span class="e">😱</span>Shocked</button>
+    <button class="face" data-face="gross"><span class="e">🤢</span>Gross</button>
+    <button class="face" data-face="angry"><span class="e">😡</span>Angry</button>
+    <button class="face on" data-face="normal"><span class="e">😐</span>Normal</button>
+  </div>
+</section>
+
+<script src="vdoninja-sdk.min.js"></script>
+<script>
+"use strict";
+// Link format: .../#r=<room>&p=<password>   (hash never reaches the web server)
+const params = new URLSearchParams(location.hash.slice(1));
+const ROOM = (params.get("r") || "").trim();
+const PASS = (params.get("p") || "").trim();
+const MY_ID = "king";      // George's stream
+const STAGE_ID = "stage";  // Dad's show
+
+const $ = (id) => document.getElementById(id);
+const setStatus = (text, cls) => { $("statusText").textContent = text; $("dot").className = cls || ""; };
+
+if (!ROOM || !PASS) {
+  $("joinMsg").textContent = "This link is missing its secret bit. Ask Dad to send the link again.";
+  $("joinBtn").disabled = true;
+}
+
+let vdo = null, mic = null, wakeLock = null, stageUUID = null;
+const incoming = new MediaStream();
+
+async function keepAwake() {
+  try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { /* not fatal */ }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+
+function micMeter(stream) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const an = ctx.createAnalyser(); an.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Float32Array(an.fftSize);
+  (function tick() {
+    an.getFloatTimeDomainData(buf);
+    let s = 0; for (const v of buf) s += v * v;
+    const db = 20 * Math.log10(Math.sqrt(s / buf.length) + 1e-9);
+    $("micBar").style.width = Math.max(0, Math.min(100, (db + 60) * 2)) + "%";
+    requestAnimationFrame(tick);
+  })();
+}
+
+function sendFace(face) {
+  document.querySelectorAll(".face").forEach(b => b.classList.toggle("sent", b.dataset.face === face));
+  if (navigator.vibrate) navigator.vibrate(30);
+  if (!vdo) return;
+  const ok = vdo.sendData({ t: "face", who: "king", face, at: Date.now() });
+  if (!ok) setStatus("Button didn't send — still connecting", "bad");
+}
+
+function showFace(face) {
+  document.querySelectorAll(".face").forEach(b => {
+    b.classList.toggle("on", b.dataset.face === face);
+    b.classList.remove("sent");
+  });
+}
+
+document.querySelectorAll(".face").forEach(b =>
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); sendFace(b.dataset.face); }));
+
+$("joinBtn").addEventListener("click", async () => {
+  $("joinBtn").disabled = true;
+  $("joinMsg").textContent = "Asking for the microphone…";
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false
+    });
+  } catch (e) {
+    $("joinMsg").textContent = "The microphone was blocked. Allow the microphone for this page, then reload.";
+    $("joinBtn").disabled = false;
+    return;
+  }
+  $("join").style.display = "none";
+  $("show").classList.add("on");
+  keepAwake();
+  micMeter(mic);
+  $("screen").srcObject = incoming;
+
+  vdo = new VDONinjaSDK({ salt: "vdo.ninja", password: PASS });
+
+  vdo.addEventListener("track", ({ detail }) => {
+    if (detail.streamID && detail.streamID !== STAGE_ID) return;
+    incoming.getTracks().filter(t => t.kind === detail.track.kind).forEach(t => incoming.removeTrack(t));
+    incoming.addTrack(detail.track);
+    $("waiting").style.display = "none";
+    $("screen").play().catch(() => { $("waiting").textContent = "Tap here to start the picture"; $("waiting").style.display = "flex"; });
+  });
+  $("waiting").addEventListener("click", () => { $("screen").play(); $("waiting").style.display = "none"; });
+
+  vdo.addEventListener("dataChannelOpen", () => setStatus("Connected to Dad 🎉", "ok"));
+  vdo.addEventListener("dataReceived", ({ detail }) => {
+    const d = detail.data;
+    if (d && d.t === "faceNow" && d.who === "king") showFace(d.face);
+    if (d && d.t === "ping") vdo.sendData({ t: "pong", at: d.at }, detail.uuid);
+  });
+  vdo.addEventListener("viewingStopped", () => {
+    $("waiting").textContent = "Lost Dad's show — reconnecting…"; $("waiting").style.display = "flex";
+    setTimeout(() => vdo.view(STAGE_ID, { audio: true, video: true }).catch(() => {}), 1500);
+  });
+  vdo.addEventListener("disconnected", (e) => { if (!e.detail || !e.detail.intentional) setStatus("Connection dropped — retrying…", "bad"); });
+  vdo.addEventListener("reconnected", () => setStatus("Reconnected", "ok"));
+
+  try {
+    setStatus("Connecting…");
+    await vdo.connect();
+    await vdo.joinRoom({ room: ROOM, password: PASS });
+    await vdo.publish(mic, { room: ROOM, streamID: MY_ID, label: "George" });
+    setStatus("Waiting for Dad…");
+    await vdo.view(STAGE_ID, { audio: true, video: true });
+  } catch (e) {
+    setStatus("Couldn't connect: " + (e && e.message ? e.message : e), "bad");
+  }
+});
+</script>
+</body>
+</html>
