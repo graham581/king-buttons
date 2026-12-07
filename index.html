@@ -82,6 +82,7 @@
 </section>
 
 <script src="vdoninja-sdk.min.js"></script>
+<script src="netstats.js"></script>
 <script>
 "use strict";
 // Link format: .../#r=<room>&p=<password>   (hash never reaches the web server)
@@ -144,7 +145,7 @@ $("joinBtn").addEventListener("click", async () => {
   $("joinMsg").textContent = "Asking for the microphone…";
   try {
     mic = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, latency: 0 }, video: false
     });
   } catch (e) {
     $("joinMsg").textContent = "The microphone was blocked. Allow the microphone for this page, then reload.";
@@ -191,6 +192,12 @@ $("joinBtn").addEventListener("click", async () => {
   } catch (e) {
     setStatus("Couldn't connect: " + (e && e.message ? e.message : e), "bad");
   }
+
+  // Keep buffers small and report this end's numbers to Dad's stage.
+  setInterval(async () => {
+    const items = await tuneAndMeasure(vdo, null);
+    if (items.length) vdo.sendData({ t: "stats", items });
+  }, 2000);
 });
 </script>
 </body>
