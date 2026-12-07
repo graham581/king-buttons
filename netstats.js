@@ -39,8 +39,11 @@ async function tuneAndMeasure(vdo, sendVideo) {
         } catch { /* older browser */ }
       }
 
-      // 2. cap outgoing video (stage -> George only)
-      if (sendVideo && type === "publisher") {
+      // 2. cap outgoing video (stage only). sendVideo may be one setting or a function(uuid) -> setting,
+      //    so George's phone and the OBS programme feed can get different quality.
+      const sv = typeof sendVideo === "function" ? sendVideo(uuid) : sendVideo;
+      if (sv && type === "publisher") {
+        const sendVideo = sv;
         for (const s of pc.getSenders()) {
           if (!s.track || s.track.kind !== "video") continue;
           try {
@@ -76,7 +79,7 @@ async function tuneAndMeasure(vdo, sendVideo) {
         else if (rem.candidateType === "relay") path = "far end relayed";
         else path = "direct";
       }
-      const item = { type, streamID: c.streamID || "", path, rtt: pair && pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null };
+      const item = { uuid, type, streamID: c.streamID || "", path, rtt: pair && pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null };
       st.forEach((r) => {
         if (r.type !== "inbound-rtp") return;
         if (r.kind === "audio") {
