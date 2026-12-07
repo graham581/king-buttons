@@ -89,6 +89,15 @@
 const params = new URLSearchParams(location.hash.slice(1));
 const ROOM = (params.get("r") || "").trim();
 const PASS = (params.get("p") || "").trim();
+// Optional relay login from Dad's stage: t = base64url({u, c, l:[urls]}). Without it, VDO.Ninja's default relays are used.
+let TURN = null;
+try {
+  const t = params.get("t");
+  if (t) {
+    const j = JSON.parse(decodeURIComponent(escape(atob(t.replace(/-/g, "+").replace(/_/g, "/")))));
+    if (j && j.u && j.c && Array.isArray(j.l)) TURN = [{ urls: j.l, username: j.u, credential: j.c }];
+  }
+} catch { TURN = null; }
 const MY_ID = "king";      // George's stream
 const STAGE_ID = "stage";  // Dad's show
 
@@ -158,7 +167,7 @@ $("joinBtn").addEventListener("click", async () => {
   micMeter(mic);
   $("screen").srcObject = incoming;
 
-  vdo = new VDONinjaSDK({ salt: "vdo.ninja", password: PASS });
+  vdo = new VDONinjaSDK({ salt: "vdo.ninja", password: PASS, turnServers: TURN });
 
   vdo.addEventListener("track", ({ detail }) => {
     if (detail.streamID && detail.streamID !== STAGE_ID) return;

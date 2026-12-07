@@ -3,7 +3,7 @@
 // Every call: asks all receivers for the smallest jitter buffer, optionally caps the
 // outgoing video, and returns per-connection numbers (path, round trip, buffering).
 
-const RELAY_CITY = { cae1: "Canada", usw2: "US West", use1: "US East", eu1: "Europe", eu4: "Europe", "obs.ninja": "Canada" };
+const RELAY_CITY = { "twilio.com": "Twilio (nearest, AU)", cae1: "Canada", usw2: "US West", use1: "US East", eu1: "Europe", eu4: "Europe", "obs.ninja": "Canada" };
 function relayName(url) {
   if (!url) return "relay";
   const host = String(url).replace(/^turns?:/, "").split(/[:?]/)[0];
