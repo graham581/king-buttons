@@ -53,6 +53,11 @@
   #update { position: fixed; left: 12px; right: 12px; top: 12px; z-index: 10; padding: 18px; border-radius: 20px;
     background: var(--warn); color: #2a1a00; font-size: 20px; text-align: center; box-shadow: 0 8px 0 #a5621c; }
   #update[hidden] { display: none; }
+  #ended { position: fixed; inset: 0; z-index: 20; display: none; flex-direction: column; align-items: center;
+    justify-content: center; gap: 18px; padding: 24px; text-align: center; background: var(--bg); }
+  #ended.on { display: flex; }
+  #ended h1 { margin: 0; font-size: 40px; color: var(--king); }
+  #ended p { margin: 0; color: var(--muted); font-size: 20px; max-width: 20em; }
   @media (orientation: landscape) {
     #show.on { grid-template-columns: 1fr minmax(260px, 38vw); grid-template-rows: 1fr auto; }
     #screenWrap { grid-row: 1; grid-column: 1; aspect-ratio: auto; height: 100%; }
@@ -82,6 +87,11 @@
     <button class="face" data-face="angry"><span class="e">😡</span>Angry</button>
     <button class="face on" data-face="normal"><span class="e">😐</span>Normal</button>
   </div>
+</section>
+
+<section id="ended">
+  <h1>Show's over! 👋</h1>
+  <p id="endedMsg">Thanks, King! The microphone is off. You can close this page now.</p>
 </section>
 
 <div id="update" hidden>🔄 Dad's show was updated.<br><b>Tap here to update</b></div>
@@ -116,16 +126,37 @@ if (!ROOM || !PASS) {
   $("joinBtn").disabled = true;
 }
 
-let vdo = null, mic = null, wakeLock = null, stageUUID = null;
+let vdo = null, mic = null, wakeLock = null, stageUUID = null, meterCtx = null, statsTimer = null;
 const incoming = new MediaStream();
+
+// Hang up for good: mic off, leave the call, and never rejoin by itself. Happens when Dad presses
+// End show, or when Dad's show has been silent for STAGE_GONE_MS (stage tab closed without End show).
+// "Silent" = no message at all from the stage; it pings every 2 s while the show is on.
+const STAGE_GONE_MS = 3 * 60 * 1000;
+let ended = false, lastStageMsg = 0;
+async function endShow(message, ackTo) {
+  if (ended) return;
+  ended = true;
+  if (mic) mic.getTracks().forEach((t) => t.stop());            // mic off first, whatever happens next
+  if (vdo && ackTo) { try { vdo.sendData({ t: "ended", v: PROTOCOL }, ackTo); } catch { /* best effort */ } }
+  clearInterval(statsTimer);
+  if (meterCtx) meterCtx.close().catch(() => {});
+  if (wakeLock) wakeLock.release().catch(() => {});
+  incoming.getTracks().forEach((t) => t.stop());
+  $("screen").srcObject = null;
+  if (message) $("endedMsg").textContent = message;
+  $("ended").classList.add("on");
+  await new Promise((r) => setTimeout(r, 500));                // let the confirmation reach Dad
+  if (vdo) { try { await vdo.disconnect(); } catch { /* already gone */ } }
+}
 
 async function keepAwake() {
   try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { /* not fatal */ }
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !ended) keepAwake(); });
 
 function micMeter(stream) {
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const ctx = meterCtx = new (window.AudioContext || window.webkitAudioContext)();
   const an = ctx.createAnalyser(); an.fftSize = 1024;
   ctx.createMediaStreamSource(stream).connect(an);
   const buf = new Float32Array(an.fftSize);
@@ -200,11 +231,14 @@ $("joinBtn").addEventListener("click", async () => {
   vdo.addEventListener("dataReceived", ({ detail }) => {
     const d = detail.data;
     if (!d || typeof d !== "object") return;
+    lastStageMsg = Date.now();
+    if (d.t === "end") { endShow(null, detail.uuid); return; }
     if (d.t === "reload" || (d.v && d.v !== PROTOCOL)) { showUpdate(); return; }
     if (d.t === "faceNow" && d.who === "king") showFace(d.face);
     if (d.t === "ping") vdo.sendData({ t: "pong", v: PROTOCOL, at: d.at }, detail.uuid);
   });
   vdo.addEventListener("viewingStopped", () => {
+    if (ended) return;
     $("waiting").textContent = "Lost Dad's show — reconnecting…"; $("waiting").style.display = "flex";
     setTimeout(() => vdo.view(STAGE_ID, { audio: true, video: true }).catch(() => {}), 1500);
   });
@@ -223,7 +257,11 @@ $("joinBtn").addEventListener("click", async () => {
   }
 
   // Keep buffers small and report this end's numbers to Dad's stage.
-  setInterval(async () => {
+  statsTimer = setInterval(async () => {
+    if (lastStageMsg && Date.now() - lastStageMsg > STAGE_GONE_MS) {
+      endShow("Dad's show has finished. The microphone is off. You can close this page now.");
+      return;
+    }
     const items = await tuneAndMeasure(vdo, null);
     if (items.length) vdo.sendData({ t: "stats", v: PROTOCOL, items });
   }, 2000);
