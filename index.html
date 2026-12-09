@@ -90,8 +90,8 @@
 </section>
 
 <section id="ended">
-  <h1>Show's over! 👋</h1>
-  <p id="endedMsg">Thanks, King! The microphone is off. You can close this page now.</p>
+  <h1>Great work King</h1>
+  <p id="endedMsg"></p>
 </section>
 
 <div id="update" hidden>🔄 Dad's show was updated.<br><b>Tap here to update</b></div>
@@ -261,7 +261,7 @@ $("joinBtn").addEventListener("click", async () => {
   // Keep buffers small and report this end's numbers to Dad's stage.
   statsTimer = setInterval(async () => {
     if (lastStageMsg && Date.now() - lastStageMsg > STAGE_GONE_MS) {
-      endShow("Dad's show has finished. The microphone is off. You can close this page now.");
+      endShow(null);
       return;
     }
     const items = await tuneAndMeasure(vdo, null);
