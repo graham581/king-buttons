@@ -12,6 +12,15 @@ function relayName(url) {
 }
 
 const _prevBuf = new Map(); // stats id -> { delay, count }
+const _prevConceal = new Map(); // stats id -> { concealed, total }
+// Share of received audio Chrome had to make up (lost and not rebuilt) since the last call, in %.
+function concealedPct(r) {
+  if (r.concealedSamples == null || !r.totalSamplesReceived) return null;
+  const prev = _prevConceal.get(r.id) || { concealed: 0, total: 0 };
+  _prevConceal.set(r.id, { concealed: r.concealedSamples, total: r.totalSamplesReceived });
+  const dt = r.totalSamplesReceived - prev.total;
+  return dt > 0 ? Math.round(((r.concealedSamples - prev.concealed) / dt) * 1000) / 10 : null;
+}
 function bufMs(r) {
   if (!r || !r.jitterBufferEmittedCount) return null;
   const prev = _prevBuf.get(r.id);
@@ -20,6 +29,16 @@ function bufMs(r) {
     return Math.round(((r.jitterBufferDelay - prev.delay) / (r.jitterBufferEmittedCount - prev.count)) * 1000);
   }
   return Math.round((r.jitterBufferDelay / r.jitterBufferEmittedCount) * 1000);
+}
+
+// "red" when audio redundancy was negotiated (first codec on the m=audio line of the answer), else e.g. "opus".
+function firstAudioCodec(pc) {
+  const d = pc.localDescription && pc.localDescription.type === "answer" ? pc.localDescription : pc.remoteDescription;
+  const sdp = d && d.sdp;
+  if (!sdp) return null;
+  const m = sdp.match(/^m=audio \S+ \S+ (\d+)/m);
+  const map = m && sdp.match(new RegExp(`^a=rtpmap:${m[1]} ([^/\\r\\n]+)`, "m"));
+  return map ? map[1].toLowerCase() : null;
 }
 
 async function tuneAndMeasure(vdo, sendVideo) {
@@ -89,6 +108,9 @@ async function tuneAndMeasure(vdo, sendVideo) {
           }
           const got = r.packetsReceived || 0, lost = r.packetsLost || 0;
           item.audioLoss = got + lost ? Math.round((lost / (got + lost)) * 1000) / 10 : 0;
+          item.audioConcealed = concealedPct(r);
+          // getStats names the codec INSIDE red (opus), so read the negotiated first audio codec from the SDP.
+          item.audioCodec = firstAudioCodec(pc);
         }
         if (r.kind === "video") {
           item.videoBuf = bufMs(r);

@@ -249,7 +249,9 @@ $("joinBtn").addEventListener("click", async () => {
     setStatus("Connecting…");
     await vdo.connect();
     await vdo.joinRoom({ room: ROOM, password: PASS });
-    await vdo.publish(mic, { room: ROOM, streamID: MY_ID, label: "George" });
+    // RED = each voice packet also carries the previous one, so a lost packet is rebuilt from the next
+    // (George's link lost 12–16% of voice packets on 8 Dec). Opus stays in the list as the fallback.
+    await vdo.publish(mic, { room: ROOM, streamID: MY_ID, label: "George", media: { audio: { codec: "red" } } });
     setStatus("Waiting for Dad…");
     await vdo.view(STAGE_ID, { audio: true, video: true });
   } catch (e) {
